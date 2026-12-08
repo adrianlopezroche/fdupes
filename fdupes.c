@@ -51,6 +51,7 @@
 #include "sigint.h"
 #include "flags.h"
 #include "removeifnotchanged.h"
+#include "exclude.h"
 #ifndef NO_SQLITE
 #define FDUPES_DATABASE_DIRECTORY FDUPES_CACHE_DIRECTORY "/" FDUPES_HASH_DATABASE_NAME
   #include "hashdb.h"
@@ -236,7 +237,12 @@ int delist_directory_if_missing(const sqlite3_int64 directoryid, const char *nam
 }
 #endif
 
-int grokdir(char *dir, file_t **filelistp, struct stat *logfile_status)
+/* absdir is the lexically normalized absolute path of dir, or 0 when no
+   exclusion rules are active. dir_rule is the index of the exclusion rule
+   deciding dir itself (-1 if none), which also decides entries not matched
+   by a later rule. vis is the offset in absdir where the part given on the
+   command line begins. */
+int grokdir(char *dir, const char *absdir, size_t vis, int dir_rule, struct exclude_state *exclude, file_t **filelistp, struct stat *logfile_status)
 {
   DIR *cd;
   file_t *newfile;
@@ -252,6 +258,9 @@ int grokdir(char *dir, file_t **filelistp, struct stat *logfile_status)
   static uint64_t now = 0;
   char *fullname, *name;
   char *fullpath = 0;
+  char *absentry = 0;
+  int excluded = 0;
+  int rule = -1;
 #ifndef NO_SQLITE
   sqlite3_int64 pathid = 0;
 #endif
@@ -368,10 +377,46 @@ int grokdir(char *dir, file_t **filelistp, struct stat *logfile_status)
 	continue;
       }
 
+      if (absdir != 0) {
+        absentry = (char*)malloc(strlen(absdir)+strlen(dirinfo->d_name)+2);
+        if (!absentry) {
+          errormsg("out of memory!\n");
+          free(newfile->d_name);
+          free(newfile);
+          closedir(cd);
+          exit(1);
+        }
+
+        strcpy(absentry, absdir);
+        if (strcmp(absdir, "/") != 0)
+          strcat(absentry, "/");
+        strcat(absentry, dirinfo->d_name);
+
+        rule = exclude_check(exclude, absentry, vis, S_ISDIR(info.st_mode), dir_rule);
+        if (rule == -2) {
+          errormsg("out of memory!\n");
+          free(absentry);
+          free(newfile->d_name);
+          free(newfile);
+          closedir(cd);
+          exit(1);
+        } else if (rule < -1) {
+          errormsg("internal error: invalid exclusion rule\n");
+          free(absentry);
+          free(newfile->d_name);
+          free(newfile);
+          closedir(cd);
+          exit(1);
+        }
+
+        excluded = exclude_rule_excludes(exclude, rule);
+      }
+
       if (S_ISDIR(info.st_mode)) {
-        if (ISFLAG(flags, F_RECURSE) && (ISFLAG(flags, F_FOLLOWLINKS) || !S_ISLNK(linfo.st_mode)))
+        if (ISFLAG(flags, F_RECURSE) && (ISFLAG(flags, F_FOLLOWLINKS) || !S_ISLNK(linfo.st_mode)) &&
+            (!excluded || exclude_may_reinclude_below(exclude, absentry, rule)))
         {
-          filesadded = grokdir(newfile->d_name, filelistp, logfile_status);
+          filesadded = grokdir(newfile->d_name, absentry, vis, rule, exclude, filelistp, logfile_status);
           filecount += filesadded;
 
 #ifndef NO_SQLITE
@@ -382,7 +427,7 @@ int grokdir(char *dir, file_t **filelistp, struct stat *logfile_status)
 	free(newfile->d_name);
 	free(newfile);
       } else {
-	if (S_ISREG(linfo.st_mode) || (S_ISLNK(linfo.st_mode) && ISFLAG(flags, F_FOLLOWLINKS))) {
+	if (!excluded && (S_ISREG(linfo.st_mode) || (S_ISLNK(linfo.st_mode) && ISFLAG(flags, F_FOLLOWLINKS)))) {
 	  getfilestats(newfile, &info, &linfo);
 	  *filelistp = newfile;
 	  filecount++;
@@ -391,6 +436,11 @@ int grokdir(char *dir, file_t **filelistp, struct stat *logfile_status)
 	  free(newfile);
 	}
       }
+
+      if (absentry) {
+        free(absentry);
+        absentry = 0;
+      }
     }
   }
 
@@ -398,6 +448,40 @@ int grokdir(char *dir, file_t **filelistp, struct stat *logfile_status)
     free(fullpath);
 
   closedir(cd);
+
+  return filecount;
+}
+
+/* Scan a directory given on the command line, applying exclusion rules. */
+int grokroot(char *dir, struct exclude_state *exclude, file_t **filelistp, struct stat *logfile_status)
+{
+  char *absdir;
+  size_t vis = 0;
+  int rule;
+  int filecount = 0;
+
+  if (!exclude_active(exclude))
+    return grokdir(dir, 0, 0, -1, exclude, filelistp, logfile_status);
+
+  absdir = exclude_abspath(dir);
+  if (absdir == 0) {
+    errormsg("could not determine absolute path for %s\n", dir);
+    exit(1);
+  }
+
+  rule = exclude_check_root(exclude, dir, absdir, &vis);
+  if (rule == -2) {
+    errormsg("out of memory!\n");
+    exit(1);
+  } else if (rule < -1) {
+    errormsg("internal error: invalid exclusion rule\n");
+    exit(1);
+  }
+
+  if (!exclude_rule_excludes(exclude, rule) || exclude_may_reinclude_below(exclude, absdir, rule))
+    filecount = grokdir(dir, absdir, vis, rule, exclude, filelistp, logfile_status);
+
+  free(absdir);
 
   return filecount;
 }
@@ -1377,6 +1461,12 @@ void help_text()
 #endif
   printf(" -n --noempty            exclude zero-length files from consideration\n");
   printf(" -A --nohidden           exclude hidden files from consideration\n");
+  printf(" -e --exclude=PATTERN    skip files and directories matching PATTERN (and\n");
+  printf("                         contents inside); may be given more than once\n");
+  printf("                         (see manpage for pattern syntax)\n");
+  printf(" -E --no-exclude=PATTERN re-include entries matching PATTERN that were\n");
+  printf("                         excluded earlier; rules apply in order, with the\n");
+  printf("                         last matching rule winning\n");
   printf(" -f --omitfirst          omit the first file in each set of matches\n");
   printf(" -1 --sameline           list each set of matches on a single line\n");
   printf(" -S --size               show size of duplicate files\n");
@@ -1464,6 +1554,7 @@ int main(int argc, char **argv) {
   char *endptr;
   char *cachehome;
   char *cachepath;
+  struct exclude_state *exclude;
 
 #ifdef HAVE_GETOPT_H
   static struct option long_options[] = 
@@ -1496,6 +1587,8 @@ int main(int argc, char **argv) {
     { "log", 1, 0, 'l' },
     { "deferconfirmation", 0, 0, 'D' },
     { "cache", 0, 0, 'c' },
+    { "exclude", 1, 0, 'e' },
+    { "no-exclude", 1, 0, 'E' },
     { 0, 0, 0, 0 }
   };
 #define GETOPT getopt_long
@@ -1514,6 +1607,12 @@ int main(int argc, char **argv) {
     exit(1);
   }
 
+  exclude = exclude_new();
+  if (exclude == 0) {
+    errormsg("out of memory!\n");
+    exit(1);
+  }
+
   /* Collect directories in command-line order, so that we know which
      directories follow --recurse:. With getopt_long, a leading '-' in the
      option string makes getopt return each non-option argument in order as
@@ -1524,7 +1623,7 @@ int main(int argc, char **argv) {
 #ifdef HAVE_GETOPT_H
           "-"
 #endif
-          "frRq1StsHG:L:nAdPvhNImMpo:il:Dcx:"
+          "frRq1StsHG:L:nAdPvhNImMpo:il:Dcx:e:E:"
 #ifdef HAVE_GETOPT_H
           , long_options, NULL
 #endif
@@ -1645,6 +1744,26 @@ int main(int argc, char **argv) {
       else {
         errormsg("unrecognized option '-x %s'\n", optarg);
         fprintf(stderr, "Try `fdupes --help' for more information.\n");
+        exit(1);
+      }
+      break;
+    case 'e':
+    case 'E':
+      switch (exclude_add(exclude, optarg, opt == 'E'))
+      {
+      case 0:
+        break;
+      case -1:
+        errormsg("empty pattern for -%c/--%s\n", opt, opt == 'E' ? "no-exclude" : "exclude");
+        exit(1);
+      case -3:
+        errormsg("'..' cannot follow '**' in pattern for -%c/--%s\n", opt, opt == 'E' ? "no-exclude" : "exclude");
+        exit(1);
+      case -4:
+        errormsg("'/' may not be escaped or appear inside brackets in pattern for -%c/--%s\n", opt, opt == 'E' ? "no-exclude" : "exclude");
+        exit(1);
+      default:
+        errormsg("could not add pattern for -%c/--%s\n", opt, opt == 'E' ? "no-exclude" : "exclude");
         exit(1);
       }
       break;
@@ -1807,17 +1926,19 @@ int main(int argc, char **argv) {
 
     /* F_RECURSE is not set for directories before --recurse: */
     for (x = 0; x < firstrecurse; x++)
-      filecount += grokdir(dirs[x], &files, logfile ? &logfile_status : 0);
+      filecount += grokroot(dirs[x], exclude, &files, logfile ? &logfile_status : 0);
 
     /* Set F_RECURSE for directories after --recurse: */
     SETFLAG(flags, F_RECURSE);
 
     for (x = firstrecurse; x < dircount; x++)
-      filecount += grokdir(dirs[x], &files, logfile ? &logfile_status : 0);
+      filecount += grokroot(dirs[x], exclude, &files, logfile ? &logfile_status : 0);
   } else {
     for (x = 0; x < dircount; x++)
-      filecount += grokdir(dirs[x], &files, logfile ? &logfile_status : 0);
+      filecount += grokroot(dirs[x], exclude, &files, logfile ? &logfile_status : 0);
   }
+
+  exclude_free(exclude);
 
   if (!files) {
     if (!ISFLAG(flags, F_HIDEPROGRESS)) fprintf(stderr, "\r%40s\r", " ");

@@ -72,6 +72,25 @@ Exclude zero-length files from consideration.
 .B -A --nohidden
 Exclude hidden files from consideration.
 .TP
+.B -e --exclude\fR=\fIPATTERN\fR
+Skip files and directories matching PATTERN. Excluding a directory also
+excludes everything inside it (unless re-included by a later
+\fB\-\-no\-exclude\fR). May be given more than once. See
+.B EXCLUSION PATTERNS
+and
+.B EXAMPLES
+below.
+.TP
+.B -E --no-exclude\fR=\fIPATTERN\fR
+Re-include files and directories matching PATTERN that would otherwise
+be excluded by an earlier \fB\-\-exclude\fR option. Rules are applied in
+command-line order, with later rules overriding earlier ones. May be
+given more than once. See
+.B EXCLUSION PATTERNS
+and
+.B EXAMPLES
+below.
+.TP
 .B -f --omitfirst
 Omit the first file in each set of matches.
 .TP
@@ -152,6 +171,109 @@ or
 is specified, spaces and backslash characters  (\fB\e\fP) appearing
 in a filename are preceded by a backslash character.
 
+.SH EXCLUSION PATTERNS
+Use
+.BR \-e / \-\-exclude
+to skip files or directories, and
+.BR \-E / \-\-no\-exclude
+to override an earlier exclusion. Always quote or escape patterns
+containing wildcards so the shell won't expand them before
+.B fdupes
+sees them (for example, \fB\-\-exclude "\fI*.tmp\fB"\fR, or \fB\-e
+\fI\\*.tmp\fR).
+
+.SS "What patterns match"
+The form of a pattern determines whether it matches a name anywhere,
+the end of a path, or a specific location:
+.TP
+.I name
+A pattern with no slash matches any file or directory with that name
+at any depth (for example, \fBcore\fR, \fB*.o\fR, \fB.git\fR).
+.TP
+.I some/path
+A pattern containing a slash, but not beginning with \fB/\fR,
+\fB./\fR, or \fB../\fR, matches the end of a path at any depth. For
+example, \fBbuild/*.o\fR matches both \fIbuild/main.o\fR and
+\fIproject/build/main.o\fR.
+.TP
+.I ./some/path\fR, \fI../some/path
+A pattern beginning with \fB./\fR or \fB../\fR (or equal to \fB.\fR or
+\fB..\fR) is anchored to the directory from which
+.B fdupes
+is run. For example, \fB./build\fR ignores \fIbuild\fR in the current
+directory, not \fIsub/build\fR.
+.TP
+.I /some/path
+A pattern beginning with \fB/\fR matches an exact absolute path.
+.TP
+.I pattern/
+A trailing slash or \fB/.\fR restricts the pattern to directories only, leaving
+regular files with the same name alone.
+
+.SS "Wildcards"
+Patterns use shell-style wildcards:
+.TP
+.B *
+Matches zero or more characters within a single file or directory name
+(does not cross \fB/\fR). Unlike standard shell globbing, \fB*\fR also
+matches names starting with a dot (such as \fI.gitignore\fR).
+.TP
+.B ?
+Matches any single character other than \fB/\fR.
+.TP
+.B [...]
+Matches any single character in the bracketed set or range (for
+example, \fBimg[0\-9].jpg\fR), other than \fB/\fR.
+.TP
+.B **
+In a pattern containing \fB/\fR, a path component consisting solely of
+\fB**\fR matches zero or more directories: \fBa/**/b\fR matches
+\fIa/b\fR, \fIa/x/b\fR, \fIa/x/y/b\fR, and so on. A trailing
+\fB/**\fR (such as \fBa/**\fR) matches everything inside \fIa\fR
+without matching \fIa\fR itself. Without a slash, \fB**\fR behaves the
+same as \fB*\fR.
+.PP
+Prefix a special character with a backslash (\fB\e\fR) to match it
+literally. A \fB/\fR may not be escaped or appear inside \fB[...]\fR,
+and \fB..\fR may not immediately follow \fB**\fR.
+
+.SS "Rule order and --no-exclude"
+.PP
+Rules apply to every directory on the command line and are evaluated in
+the order they appear: \fBthe last matching rule wins\fR. When no rule
+matches an entry or any directory containing it, the entry is included.
+.PP
+When a directory is excluded, everything inside it is excluded too.
+Giving \fB\-\-no\-exclude\fR for a directory later on the command line
+re-includes that directory and everything beneath it\(emwhether the
+earlier exclusion matched the directory itself (\fB\-\-exclude=a\fR or
+\fB\-\-exclude='a/*'\fR) or its contents (\fB\-\-exclude='a/**'\fR,
+\fB\-\-exclude='*.txt'\fR). To keep excluding specific items inside a
+re-included directory, place those \fB\-\-exclude\fR rules after the
+\fB\-\-no\-exclude\fR rule.
+
+.SS "Command-line paths and symbolic links"
+.PP
+Unanchored patterns (those not beginning with \fB/\fR, \fB./\fR, or
+\fB../\fR) match only against the directory paths you give on the
+command line and the entries beneath them\(emnot against parent
+directories above them. This prevents a pattern like
+\fB\-\-exclude=alice\fR from excluding everything just because you
+ran \fBfdupes\fR inside \fI/home/alice\fR.
+.PP
+Because each component of a command-line directory argument is checked
+from left to right, how you pass a directory can affect unanchored
+patterns: with \fB\-\-exclude=a\fR, running \fBfdupes \-r a/b\fR
+excludes everything under \fIa/b\fR (because \fIa\fR is part of the
+argument), whereas \fBcd a; fdupes \-r b\fR does not. When passing
+\fB.\fR or \fB..\fR on the command line, that starting directory itself
+is only matched by anchored patterns (\fB/\fR, \fB./\fR, or
+\fB../\fR), while entries inside it can be matched by any pattern.
+.PP
+Symbolic links are never resolved when matching paths, so a pattern
+naming a directory's real location will not match it when reached
+through a symlink, and vice versa.
+
 .SH EXAMPLES
 .TP
 .B fdupes a --recurse: b
@@ -159,6 +281,31 @@ Will follow subdirectories under b, but not those under a.
 .TP
 .B fdupes a --recurse b
 Will follow subdirectories under both a and b.
+.TP
+.B fdupes \-r a b \-\-exclude='*.tmp' \-\-exclude=.git/
+Ignore files ending in .tmp, and any directory named .git (along with
+its contents).
+.TP
+.B fdupes \-r . \-\-exclude='build/*.o'
+Ignore .o files inside any directory named build (such as
+build/main.o or project/build/main.o).
+.TP
+.B fdupes \-r a b \-\-exclude=./a/cache \-\-no\-exclude=./a/cache/keep
+Ignore everything under ./a/cache except ./a/cache/keep.
+.TP
+.B fdupes \-r . \-\-exclude='./a/**' \-\-no\-exclude=./a/keep \-\-exclude='*.tmp'
+Ignore everything under ./a except ./a/keep, while still ignoring .tmp
+files everywhere (including inside ./a/keep).
+.TP
+.B fdupes \-r a b \-\-exclude='*.txt' \-\-no\-exclude=notes.txt
+Ignore all .txt files except those named notes.txt.
+.TP
+.B fdupes \-r . \-\-exclude='./src/**/*.o'
+Ignore .o files at any depth under ./src.
+.TP
+.B fdupes \-r . \-\-exclude='./data/**' \-\-no\-exclude='./data/**/keep/**'
+Ignore everything under ./data except the contents of any subdirectory
+named keep.
 
 .SH CAVEATS
 When using

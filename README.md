@@ -35,6 +35,12 @@ Usage: fdupes [options] DIRECTORY...
                          will take effect even if readonly is also specified)
  -n --noempty            exclude zero-length files from consideration
  -A --nohidden           exclude hidden files from consideration
+ -e --exclude=PATTERN    skip files and directories matching PATTERN (and
+                         contents inside); may be given more than once
+                         (see manpage for pattern syntax)
+ -E --no-exclude=PATTERN re-include entries matching PATTERN that were
+                         excluded earlier; rules apply in order, with the
+                         last matching rule winning
  -f --omitfirst          omit the first file in each set of matches
  -1 --sameline           list each set of matches on a single line
  -S --size               show size of duplicate files

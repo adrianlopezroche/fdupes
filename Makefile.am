@@ -10,6 +10,8 @@ fdupes_SOURCES = fdupes.c\
  log.h\
  fmatch.c\
  fmatch.h\
+ exclude.c\
+ exclude.h\
  sigint.c\
  sigint.h\
  flags.c\
