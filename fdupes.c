@@ -177,64 +177,6 @@ uint64_t now64(void)
 #endif
 }
 
-char **cloneargs(int argc, char **argv)
-{
-  int x;
-  char **args;
-
-  args = (char **) malloc(sizeof(char*) * argc);
-  if (args == NULL) {
-    errormsg("out of memory!\n");
-    exit(1);
-  }
-
-  for (x = 0; x < argc; x++) {
-    args[x] = (char*) malloc(strlen(argv[x]) + 1);
-    if (args[x] == NULL) {
-      free(args);
-      errormsg("out of memory!\n");
-      exit(1);
-    }
-
-    strcpy(args[x], argv[x]);
-  }
-
-  return args;
-}
-
-int findarg(char *arg, int start, int argc, char **argv)
-{
-  int x;
-  
-  for (x = start; x < argc; x++)
-    if (strcmp(argv[x], arg) == 0) 
-      return x;
-
-  return x;
-}
-
-/* Find the first non-option argument after specified option. */
-int nonoptafter(char *option, int argc, char **oldargv,
-		      char **newargv, int optind, int *foundoption)
-{
-  int x;
-  int targetind;
-  int testind;
-  int startat = 1;
-
-  targetind = findarg(option, 1, argc, oldargv);
-
-  *foundoption = targetind < argc;
-
-  for (x = optind; x < argc; x++) {
-    testind = findarg(newargv[x], startat, argc, oldargv);
-    if (testind > targetind) return x;
-    else startat = testind;
-  }
-
-  return x;
-}
-
 void getfilestats(file_t *file, struct stat *info, struct stat *linfo)
 {
   file->size = info->st_size;;
@@ -1509,9 +1451,9 @@ int main(int argc, char **argv) {
   int progress = 0;
   uint64_t last_progress = 0;
   uint64_t now = 0;
-  char **oldargv;
-  int firstrecurse;
-  int foundoption;
+  char **dirs;
+  int dircount = 0;
+  int firstrecurse = -1;
   char *logfile = 0;
   int log_error;
   struct stat logfile_status;
@@ -1561,9 +1503,24 @@ int main(int argc, char **argv) {
 
   setlocale(LC_CTYPE, "");
 
-  oldargv = cloneargs(argc, argv);
+  /* directories, in command-line order */
+  dirs = (char **) malloc(sizeof(char*) * argc);
+  if (dirs == NULL) {
+    errormsg("out of memory!\n");
+    exit(1);
+  }
 
-  while ((opt = GETOPT(argc, argv, "frRq1StsHG:L:nAdPvhNImMpo:il:Dcx:"
+  /* Collect directories in command-line order, so that we know which
+     directories follow --recurse:. With getopt_long, a leading '-' in the
+     option string makes getopt return each non-option argument in order as
+     option code 1, with optarg pointing to it. POSIX getopt has no such mode:
+     it stops at the first non-option argument, so in builds without
+     getopt_long all options must precede the directories. */
+  while ((opt = GETOPT(argc, argv,
+#ifdef HAVE_GETOPT_H
+          "-"
+#endif
+          "frRq1StsHG:L:nAdPvhNImMpo:il:Dcx:"
 #ifdef HAVE_GETOPT_H
           , long_options, NULL
 #endif
@@ -1577,6 +1534,8 @@ int main(int argc, char **argv) {
       break;
     case 'R':
       SETFLAG(flags, F_RECURSEAFTER);
+      if (firstrecurse == -1)
+        firstrecurse = dircount;
       break;
     case 'q':
       SETFLAG(flags, F_HIDEPROGRESS);
@@ -1685,13 +1644,24 @@ int main(int argc, char **argv) {
         exit(1);
       }
       break;
+#ifdef HAVE_GETOPT_H
+    case 1:
+      if (dircount < argc)
+        dirs[dircount++] = optarg;
+      break;
+#endif
     default:
       fprintf(stderr, "Try `fdupes --help' for more information.\n");
       exit(1);
     }
   }
 
-  if (optind >= argc && !(ISFLAG(flags, F_CLEARCACHE) || ISFLAG(flags, F_PRUNECACHE) || ISFLAG(flags, F_VACUUMCACHE))) {
+  /* remaining arguments (after "--", or after the first non-option
+     argument when using POSIX getopt) are directories */
+  while (optind < argc && dircount < argc)
+    dirs[dircount++] = argv[optind++];
+
+  if (dircount == 0 && !(ISFLAG(flags, F_CLEARCACHE) || ISFLAG(flags, F_PRUNECACHE) || ISFLAG(flags, F_VACUUMCACHE))) {
     errormsg("no directories specified\n");
     exit(1);
   }
@@ -1825,33 +1795,24 @@ int main(int argc, char **argv) {
   register_sigint_handler();
 
   if (ISFLAG(flags, F_RECURSEAFTER)) {
-    firstrecurse = nonoptafter("--recurse:", argc, oldargv, argv, optind, &foundoption);
-
-    if (!foundoption)
-      firstrecurse = nonoptafter("-R", argc, oldargv, argv, optind, &foundoption);
-
-    if (!foundoption) {
-      errormsg("-R option must be isolated from other options\n");
-      exit(1);
-    }
-    else if (firstrecurse == argc && optind != argc)
+    if (firstrecurse == dircount && dircount != 0)
     {
       errormsg("-R option must be followed by at least one directory\n");
       exit(1);
     }
 
     /* F_RECURSE is not set for directories before --recurse: */
-    for (x = optind; x < firstrecurse; x++)
-      filecount += grokdir(argv[x], &files, logfile ? &logfile_status : 0);
+    for (x = 0; x < firstrecurse; x++)
+      filecount += grokdir(dirs[x], &files, logfile ? &logfile_status : 0);
 
     /* Set F_RECURSE for directories after --recurse: */
     SETFLAG(flags, F_RECURSE);
 
-    for (x = firstrecurse; x < argc; x++)
-      filecount += grokdir(argv[x], &files, logfile ? &logfile_status : 0);
+    for (x = firstrecurse; x < dircount; x++)
+      filecount += grokdir(dirs[x], &files, logfile ? &logfile_status : 0);
   } else {
-    for (x = optind; x < argc; x++)
-      filecount += grokdir(argv[x], &files, logfile ? &logfile_status : 0);
+    for (x = 0; x < dircount; x++)
+      filecount += grokdir(dirs[x], &files, logfile ? &logfile_status : 0);
   }
 
   if (!files) {
@@ -1991,10 +1952,7 @@ int main(int argc, char **argv) {
     files = curfile;
   }
 
-  for (x = 0; x < argc; x++)
-    free(oldargv[x]);
-
-  free(oldargv);
+  free(dirs);
 
   purgetree(checktree);
 
