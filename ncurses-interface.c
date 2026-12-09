@@ -373,7 +373,7 @@ void deletefiles_ncurses(file_t *files, char *logfile)
   int totallines = 0;
   int allocatedgroups = 0;
   int totalgroups = 0;
-  size_t groupindex = 0;
+  int groupindex = 0;
   enum linestyle linestyle;
   int preservecount;
   int deletecount;
