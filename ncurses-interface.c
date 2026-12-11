@@ -708,7 +708,7 @@ void deletefiles_ncurses(file_t *files, char *logfile)
     print_status(statuswin, status);
 
     if (totalgroups > 0)
-      format_prompt(prompt, L"( Preserve files [1 - %d, all, help] )", groups[cursorgroup].filecount);
+      format_prompt(prompt, L"( Preserve files [1 - %d, all, prune, help] )", groups[cursorgroup].filecount);
     else if (dupesfound)
       format_prompt(prompt, L"( No duplicates remaining; type 'exit' to exit program )");
     else
