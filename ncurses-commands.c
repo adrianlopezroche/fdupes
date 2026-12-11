@@ -35,11 +35,14 @@
   #include "getrealpath.h"
 #endif
 #include <wchar.h>
+#include <stdint.h>
 #include <pcre2.h>
 
 #ifndef NO_SQLITE
 extern sqlite3 *db;
 #endif
+
+uint64_t now64(void);
 
 void set_file_action(struct groupfile *file, int new_action, size_t *deletion_tally);
 
@@ -693,6 +696,21 @@ int cmd_reset_selected(struct filegroup *groups, int groupcount, wchar_t *comman
 
 int filerowcount(file_t *file, const int columns, int group_file_count);
 
+/* show prune progress in status bar, at most once per FDUPES_PROGRESS_REFRESH_MS unless forced */
+static void show_prune_progress(WINDOW *statuswin, struct status_text *status, const wchar_t *verb, int done, int total, uint64_t *last, int force)
+{
+  uint64_t now = now64();
+
+  if (!force && now - *last < FDUPES_PROGRESS_REFRESH_MS)
+    return;
+
+  format_status_left(status, L"%S files... [%d/%d] %d%%", verb, done, total, total > 0 ? (int)((double) done / (double) total * 100.0) : 100);
+  print_status(statuswin, status);
+  wrefresh(statuswin);
+
+  *last = now;
+}
+
 /* delete files tagged for deletion, delist sets with no untagged files */
 int cmd_prune(struct filegroup *groups, int groupcount, wchar_t *commandarguments, size_t *deletiontally, int *totalgroups, int *cursorgroup, int *cursorfile, int *topline, char *logfile, WINDOW *filewin, WINDOW *statuswin, struct status_text *status)
 {
@@ -716,11 +734,30 @@ int cmd_prune(struct filegroup *groups, int groupcount, wchar_t *commandargument
   wchar_t *statuscopy;
   struct groupfile *firstnotdeleted;
   char *deletepath;
+  int totaltodelete = 0;
+  int processed = 0;
+  uint64_t lastprogress = 0;
+  const wchar_t *progressverb;
 
   if (logfile != 0)
     loginfo = log_open(logfile, 0);
   else
     loginfo = 0;
+
+  /* count files to be deleted, for progress indicator */
+  for (g = 0; g < *totalgroups; ++g)
+  {
+    deletecount = 0;
+
+    for (f = 0; f < groups[g].filecount; ++f)
+      if (groups[g].files[f].action == FILEACTION_DELETE)
+        ++deletecount;
+
+    if (deletecount < groups[g].filecount)
+      totaltodelete += deletecount;
+  }
+
+  progressverb = ISFLAG(flags, F_DEFERCONFIRMATION) ? L"Confirming and deleting" : L"Deleting";
 
   for (g = 0; g < *totalgroups; ++g)
   {
@@ -770,12 +807,11 @@ int cmd_prune(struct filegroup *groups, int groupcount, wchar_t *commandargument
       {
         if (groups[g].files[f].action == FILEACTION_DELETE)
         {
+          show_prune_progress(statuswin, status, progressverb, processed, totaltodelete, &lastprogress, processed == 0);
+          ++processed;
+
           if (ISFLAG(flags, F_DEFERCONFIRMATION))
           {
-            format_status_left(status, L"Confirming duplicates...");
-            print_status(statuswin, status);
-            wrefresh(statuswin);
-
             file1 = fopen(groups[g].files[f].file->d_name, "rb");
             file2 = fopen(firstnotdeleted->file->d_name, "rb");
 
