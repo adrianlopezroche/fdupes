@@ -18,13 +18,12 @@ byte-by-byte comparison.
 
 .SH OPTIONS
 .TP
-.B -r --recurse
+.B -r --recursive
 For every directory given follow subdirectories encountered within.
 .TP
-.B -R --recurse:
-For each directory given after this option follow subdirectories
-encountered within (note the ':' at the end of option; see the
-Examples section below for further explanation).
+.B -R --recursive-onward
+For each directory given after this option follow subdirectories encountered
+within. See the Examples section below for further explanation.
 .TP
 .B -s --symlinks
 Follow symlinked directories.
@@ -276,10 +275,10 @@ through a symlink, and vice versa.
 
 .SH EXAMPLES
 .TP
-.B fdupes a --recurse: b
+.B fdupes a --recursive-onward b
 Will follow subdirectories under b, but not those under a.
 .TP
-.B fdupes a --recurse b
+.B fdupes a --recursive b
 Will follow subdirectories under both a and b.
 .TP
 .B fdupes \-r a b \-\-exclude='*.tmp' \-\-exclude=.git/

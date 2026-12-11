@@ -1433,11 +1433,10 @@ void help_text()
   /*     0        1 0       2 0       3 0       4 0       5 0       6 0       7 0       8 0
   -------"---------|---------|---------|---------|---------|---------|---------|---------|"
   */
-  printf(" -r --recurse            for every directory given follow subdirectories\n");
+  printf(" -r --recursive          for every directory given follow subdirectories\n");
   printf("                         encountered within\n");
-  printf(" -R --recurse:           for each directory given after this option follow\n");
-  printf("                         subdirectories encountered within (note the ':' at the\n");
-  printf("                         end of the option, manpage for more details)\n");
+  printf(" -R --recursive-onward   for each directory given after this option follow\n");
+  printf("                         subdirectories encountered within\n");
   printf(" -s --symlinks           follow symlinks\n");
   printf(" -H --hardlinks          normally, when two or more files point to the same\n");
   printf("                         disk area they are treated as non-duplicates; this\n");
@@ -1560,7 +1559,9 @@ int main(int argc, char **argv) {
   static struct option long_options[] = 
   {
     { "omitfirst", 0, 0, 'f' },
+    { "recursive", 0, 0, 'r' },
     { "recurse", 0, 0, 'r' },
+    { "recursive-onward", 0, 0, 'R' },
     { "recurse:", 0, 0, 'R' },
     { "quiet", 0, 0, 'q' },
     { "sameline", 0, 0, '1' },

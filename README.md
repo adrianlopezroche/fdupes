@@ -9,11 +9,10 @@ within specified directories.
 ```
 Usage: fdupes [options] DIRECTORY...
 
- -r --recurse            for every directory given follow subdirectories
+ -r --recursive          for every directory given follow subdirectories
                          encountered within
- -R --recurse:           for each directory given after this option follow
-                         subdirectories encountered within (note the ':' at the
-                         end of the option, manpage for more details)
+ -R --recursive-onward   for each directory given after this option follow
+                         subdirectories encountered within
  -s --symlinks           follow symlinks
  -H --hardlinks          normally, when two or more files point to the same
                          disk area they are treated as non-duplicates; this
