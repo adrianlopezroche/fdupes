@@ -6,6 +6,9 @@ who contributed the patch or idea appears first, followed by
 those who've otherwise worked on that item. For a list of
 contributors names and identifiers please see the CONTRIBUTORS file.
 
+Changes from 2.5.0 to 2.5.1:
+  - Update text that referenced --recurse / --recurse: options.
+
 Changes from 2.4.0 to 2.5.0:
 
   - Add --exclude and --no-exclude options.

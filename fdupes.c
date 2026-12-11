@@ -1615,10 +1615,10 @@ int main(int argc, char **argv) {
   }
 
   /* Collect directories in command-line order, so that we know which
-     directories follow --recurse:. With getopt_long, a leading '-' in the
-     option string makes getopt return each non-option argument in order as
-     option code 1, with optarg pointing to it. POSIX getopt has no such mode:
-     it stops at the first non-option argument, so in builds without
+     directories follow --recursive-onward. With getopt_long, a leading '-' in
+     the option string makes getopt return each non-option argument in order
+     as option code 1, with optarg pointing to it. POSIX getopt has no such
+     mode: it stops at the first non-option argument, so in builds without
      getopt_long all options must precede the directories. */
   while ((opt = GETOPT(argc, argv,
 #ifdef HAVE_GETOPT_H
@@ -1816,7 +1816,7 @@ int main(int argc, char **argv) {
 #endif
 
   if (ISFLAG(flags, F_RECURSE) && ISFLAG(flags, F_RECURSEAFTER)) {
-    errormsg("options --recurse and --recurse: are not compatible\n");
+    errormsg("options --recursive and --recursive-onward are not compatible\n");
     exit(1);
   }
 
@@ -1925,11 +1925,11 @@ int main(int argc, char **argv) {
       exit(1);
     }
 
-    /* F_RECURSE is not set for directories before --recurse: */
+    /* F_RECURSE is not set for directories before --recursive-onward */
     for (x = 0; x < firstrecurse; x++)
       filecount += grokroot(dirs[x], exclude, &files, logfile ? &logfile_status : 0);
 
-    /* Set F_RECURSE for directories after --recurse: */
+    /* Set F_RECURSE for directories after --recursive-onward */
     SETFLAG(flags, F_RECURSE);
 
     for (x = firstrecurse; x < dircount; x++)
