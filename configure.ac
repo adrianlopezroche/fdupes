@@ -1,4 +1,4 @@
-AC_INIT([fdupes], [2.4.0])
+AC_INIT([fdupes], [2.5.0])
 
 AM_INIT_AUTOMAKE([foreign subdir-objects])
 

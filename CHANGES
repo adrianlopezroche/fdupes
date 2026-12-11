@@ -3,8 +3,21 @@ to fdupes. Every item on the list includes, inside square brackets,
 a list of indentifiers referring to the people who contributed
 that particular item. When more than one person is listed the person
 who contributed the patch or idea appears first, followed by
-those who've otherwise worked on that item. For a list of 
+those who've otherwise worked on that item. For a list of
 contributors names and identifiers please see the CONTRIBUTORS file.
+
+Changes from 2.4.0 to 2.5.0:
+
+  - Add --exclude and --no-exclude options.
+  - Add progress indicator for interactive deletion.
+  - Add "prune" to interactive prompt.
+  - Rename --recurse and --recurse: options (but keep them as aliases).
+  - Fix "type mismatch" compile-time warning.
+  - Change the way positional arguments are processed.
+  - Fix memory leaks in escapefilename() and getcrcsignatureuntil().
+  - Fix bug in getlink() (possible oversized buffer; possible endless loop).
+  - Move license text to LICENSE file.
+  - Convert README file to Markdown format.
 
 Changes from 2.3.2 to 2.4.0:
 
